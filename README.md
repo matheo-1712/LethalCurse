@@ -25,6 +25,12 @@ Les références du jeu viennent du paquet NuGet `LethalCompany.GameLibs.Steam` 
    pour voir le déclenchement normal.
 5. La config se trouve dans `BepInEx/config/com.matheo1712.lethalcurse.cfg` après le premier lancement.
 
+## Tes propres pubs
+
+La malédiction **Spam de pubs** affiche les images du dossier `Pubs`, à côté de `LethalCurse.dll`
+(`BepInEx/plugins/LethalCurse/Pubs/`). Mets-y des PNG ou JPG de n'importe quelle taille : chaque pub
+garde la forme de son image. Les fichiers `exemple_*.png` peuvent être supprimés.
+
 ## Réglages
 
 | Section | Clé | Défaut | Rôle |
@@ -47,4 +53,5 @@ Les références du jeu viennent du paquet NuGet `LethalCompany.GameLibs.Steam` 
 | Paranoia | Malédiction | Faux bruits de pas, de monstres et de portes, faux monstres qui foncent sur toi en criant puis disparaissent (visibles par toi seul) |
 | MonsterPsychose | Malédiction | Tes coéquipiers ressemblent à des monstres tirés au hasard (vraie voix, noms, scan et objets cachés, réglable) |
 | EnduranceInfinie | Bénédiction | Sprint illimité |
+| SpamPubs | Malédiction | Des fausses pubs envahissent l'écran avec le jingle de pub du jeu (images du dossier `Pubs`) |
 | LampeFrontale | Bénédiction | Faisceau de lampe torche plus puissant fixé à ta tête (puissance, portée, angle réglables) |
