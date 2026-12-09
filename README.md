@@ -44,5 +44,6 @@ Les références du jeu viennent du paquet NuGet `LethalCompany.GameLibs.Steam` 
 | JambesDePlomb | Malédiction | Vitesse −40 % |
 | GraviteEcrasante | Malédiction | Sauts deux fois moins hauts |
 | Ivresse | Malédiction | Vision du TZP, voix qui ondule pour les autres, déplacements qui dérivent |
-| Paranoia | Malédiction | Faux bruits de pas, de monstres et de portes, faux monstres furtifs (visibles par toi seul) |
+| Paranoia | Malédiction | Faux bruits de pas, de monstres et de portes, faux monstres qui foncent sur toi en criant puis disparaissent (visibles par toi seul) |
+| MonsterPsychose | Malédiction | Tes coéquipiers ressemblent à des monstres tirés au hasard (vraie voix, noms, scan et objets cachés, réglable) |
 | EnduranceInfinie | Bénédiction | Sprint illimité |

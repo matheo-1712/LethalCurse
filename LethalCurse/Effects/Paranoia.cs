@@ -5,6 +5,7 @@ using System.Reflection;
 using BepInEx.Configuration;
 using GameNetcodeStuff;
 using UnityEngine;
+using LethalCurse.Visuals;
 
 namespace LethalCurse.Effects;
 
@@ -27,10 +28,15 @@ public class Paranoia : CurseEffect
     private ConfigEntry<float> _phantomDistanceMin = null!;
     private ConfigEntry<float> _phantomDistanceMax = null!;
     private ConfigEntry<float> _fearOnPhantom = null!;
+    private ConfigEntry<float> _phantomSpeed = null!;
+    private ConfigEntry<float> _phantomScreamVolume = null!;
+    private ConfigEntry<string> _phantomList = null!;
 
     private readonly List<AudioClip> _monsterClips = new();
     private readonly List<AudioClip> _doorClips = new();
     private readonly List<GameObject> _monsterPrefabs = new();
+    private readonly List<GameObject> _chargePrefabs = new();
+    private readonly Dictionary<GameObject, List<AudioClip>> _clipsByPrefab = new();
     private readonly List<GameObject> _spawned = new();
     private Coroutine? _routine;
     private float _soundTimer;
@@ -56,18 +62,26 @@ public class Paranoia : CurseEffect
         _weightDoors = cfg.Bind(Section, "PoidsPortes", 2,
             new ConfigDescription("Fréquence relative des faux bruits de portes. 0 = jamais.", new AcceptableValueRange<int>(0, 100)));
         _phantomsEnabled = cfg.Bind(Section, "FauxMonstres", true,
-            "Fait apparaître des faux monstres furtifs.");
-        _phantomIntervalMin = cfg.Bind(Section, "FauxMonstresIntervalleMin", 25f,
+            "Fait apparaître des faux monstres qui foncent sur toi en criant puis disparaissent.");
+        _phantomIntervalMin = cfg.Bind(Section, "FauxMonstresIntervalleMin", 12f,
             new ConfigDescription("Délai minimum entre deux faux monstres (s).", new AcceptableValueRange<float>(3f, 600f)));
-        _phantomIntervalMax = cfg.Bind(Section, "FauxMonstresIntervalleMax", 60f,
+        _phantomIntervalMax = cfg.Bind(Section, "FauxMonstresIntervalleMax", 30f,
             new ConfigDescription("Délai maximum entre deux faux monstres (s).", new AcceptableValueRange<float>(3f, 600f)));
-        _phantomDuration = cfg.Bind(Section, "FauxMonstresDuree", 1.2f,
-            new ConfigDescription("Combien de temps un faux monstre reste visible (s). Il disparaît aussi si tu le regardes en face.", new AcceptableValueRange<float>(0.2f, 10f)));
-        _phantomDistanceMin = cfg.Bind(Section, "FauxMonstresDistanceMin", 6f,
-            new ConfigDescription("Distance minimum d'apparition (m).", new AcceptableValueRange<float>(2f, 50f)));
-        _phantomDistanceMax = cfg.Bind(Section, "FauxMonstresDistanceMax", 14f,
-            new ConfigDescription("Distance maximum d'apparition (m).", new AcceptableValueRange<float>(2f, 50f)));
-        _fearOnPhantom = cfg.Bind(Section, "PeurApparition", 0.6f,
+        _phantomDuration = cfg.Bind(Section, "FauxMonstresDureeMax", 3f,
+            new ConfigDescription("Durée maximum d'une charge (s). Le monstre disparaît plus tôt s'il te touche.", new AcceptableValueRange<float>(0.5f, 10f)));
+        _phantomDistanceMin = cfg.Bind(Section, "FauxMonstresDistanceMin", 4f,
+            new ConfigDescription("Distance minimum d'apparition (m).", new AcceptableValueRange<float>(1.5f, 50f)));
+        _phantomDistanceMax = cfg.Bind(Section, "FauxMonstresDistanceMax", 9f,
+            new ConfigDescription("Distance maximum d'apparition (m).", new AcceptableValueRange<float>(1.5f, 50f)));
+        _phantomSpeed = cfg.Bind(Section, "FauxMonstresVitesse", 9f,
+            new ConfigDescription("Vitesse de la charge (m/s).", new AcceptableValueRange<float>(1f, 40f)));
+        _phantomScreamVolume = cfg.Bind(Section, "FauxMonstresVolumeCri", 1f,
+            new ConfigDescription("Volume du cri à l'apparition. 0 = silencieux.", new AcceptableValueRange<float>(0f, 1f)));
+        _phantomList = cfg.Bind(Section, "FauxMonstresListe",
+            "Flowerman, Nutcracker, Spring, Jester, Crawler, Butler, Masked, MouthDog, Bunker Spider, Clay Surgeon, Maneater, Bush Wolf",
+            "Monstres qui peuvent foncer sur toi, séparés par des virgules (nom interne du jeu, ex. Flowerman = Bracken, Spring = Coilhead, Crawler = Thumper). " +
+            "Les noms disponibles sont écrits dans le log au début de l'effet. Vide = tous les monstres d'au moins 1,5 m.");
+        _fearOnPhantom = cfg.Bind(Section, "PeurApparition", 0.8f,
             new ConfigDescription("Effet de peur à l'écran quand un faux monstre apparaît. 0 = aucun, 1 = maximum.", new AcceptableValueRange<float>(0f, 1f)));
     }
 
@@ -89,7 +103,7 @@ public class Paranoia : CurseEffect
             PlayFakeSound(player);
         }
 
-        if (!_phantomsEnabled.Value || _monsterPrefabs.Count == 0)
+        if (!_phantomsEnabled.Value || _chargePrefabs.Count == 0)
             return;
         _phantomTimer -= deltaTime;
         if (_phantomTimer <= 0f)
@@ -120,27 +134,31 @@ public class Paranoia : CurseEffect
         _monsterClips.Clear();
         _doorClips.Clear();
         _monsterPrefabs.Clear();
+        _chargePrefabs.Clear();
+        _clipsByPrefab.Clear();
+        var wanted = _phantomList.Value.Split(',').Select(n => n.Trim().ToLowerInvariant()).Where(n => n.Length > 0).ToList();
+        var allNames = new List<string>();
 
-        var round = StartOfRound.Instance;
-        var enemyTypes = new HashSet<EnemyType>();
-        if (round.currentLevel != null)
-            foreach (var e in round.currentLevel.Enemies)
-                if (e?.enemyType != null) enemyTypes.Add(e.enemyType);
-        // Pour avoir de la variété, on prend aussi les monstres des autres lunes.
-        foreach (var level in round.levels)
-            foreach (var e in level.Enemies)
-                if (e?.enemyType != null) enemyTypes.Add(e.enemyType);
-
-        foreach (var type in enemyTypes)
+        foreach (var type in MonsterCatalog.GetEnemyTypes())
         {
             CollectClips(type, _monsterClips);
             if (type.enemyPrefab == null)
                 continue;
             _monsterPrefabs.Add(type.enemyPrefab);
+            allNames.Add(type.enemyName);
+            var typeName = type.enemyName.ToLowerInvariant();
+            var prefabName = type.enemyPrefab.name.ToLowerInvariant();
+            if (wanted.Count == 0 || wanted.Any(w => typeName.Contains(w) || prefabName.Contains(w)))
+                _chargePrefabs.Add(type.enemyPrefab);
+            var own = new List<AudioClip>();
+            CollectClips(type, own);
             foreach (var ai in type.enemyPrefab.GetComponentsInChildren<EnemyAI>(true))
-                CollectClips(ai, _monsterClips);
+                CollectClips(ai, own);
             foreach (var src in type.enemyPrefab.GetComponentsInChildren<AudioSource>(true))
-                AddClip(src.clip, _monsterClips);
+                AddClip(src.clip, own);
+            _clipsByPrefab[type.enemyPrefab] = own;
+            foreach (var clip in own)
+                AddClip(clip, _monsterClips);
         }
 
         foreach (var door in Object.FindObjectsOfType<DoorLock>())
@@ -150,6 +168,8 @@ public class Paranoia : CurseEffect
                 CollectClips(trigger, _doorClips);
         }
 
+        Plugin.Log.LogInfo($"Paranoïa : monstres disponibles : {string.Join(", ", allNames.Distinct())}");
+        Plugin.Log.LogInfo($"Paranoïa : {_chargePrefabs.Count} monstres retenus pour les charges.");
         Plugin.Log.LogDebug($"Paranoïa : {_monsterClips.Count} sons de monstres, {_doorClips.Count} sons de portes, {_monsterPrefabs.Count} monstres.");
     }
 
@@ -218,7 +238,7 @@ public class Paranoia : CurseEffect
         PlayClip(player.transform.position + dir * distance, clip, maxLength);
     }
 
-    private void PlayClip(Vector3 position, AudioClip clip, float maxLength)
+    private void PlayClip(Vector3 position, AudioClip clip, float maxLength, float? volume = null)
     {
         var go = new GameObject("LethalCurse_FakeSound");
         go.transform.position = position;
@@ -228,7 +248,7 @@ public class Paranoia : CurseEffect
         src.rolloffMode = AudioRolloffMode.Linear;
         src.minDistance = 1f;
         src.maxDistance = 35f;
-        src.volume = _volume.Value;
+        src.volume = volume ?? _volume.Value;
         var local = GameNetworkManager.Instance.localPlayerController;
         if (local != null && local.movementAudio != null)
             src.outputAudioMixerGroup = local.movementAudio.outputAudioMixerGroup;
@@ -241,27 +261,47 @@ public class Paranoia : CurseEffect
 
     // ----- Faux monstres -----
 
+    /// <summary>Un faux monstre apparaît devant le joueur, fonce sur lui en criant, puis disparaît au contact.</summary>
     private IEnumerator ShowPhantom(PlayerControllerB player)
     {
         var cam = player.gameplayCamera;
-        if (cam == null || !TryFindSpot(player, cam, out var position))
+        if (cam == null)
             yield break;
+        if (!TryFindSpot(cam, out var position))
+        {
+            Plugin.Log.LogDebug("Paranoïa : pas de place pour un faux monstre, nouvel essai bientôt.");
+            _phantomTimer = Mathf.Min(_phantomTimer, 3f);
+            yield break;
+        }
 
-        var phantom = CreatePhantom(_monsterPrefabs[Random.Range(0, _monsterPrefabs.Count)], position, player.transform.position);
+        var phantom = PhantomFactory.CreateRandom(_chargePrefabs, position, FacePlayer(position, player), out var prefab,
+            minHeight: _phantomList.Value.Trim().Length == 0 ? 1.5f : 0f);
         if (phantom == null)
             yield break;
         _spawned.Add(phantom);
+        PhantomFactory.TryAnimateRun(phantom);
+
+        var scream = PickScream(prefab);
+        if (scream != null && _phantomScreamVolume.Value > 0f)
+            PlayClip(position + Vector3.up, scream, 3f, _phantomScreamVolume.Value);
 
         if (_fearOnPhantom.Value > 0f)
             player.JumpToFearLevel(_fearOnPhantom.Value);
 
         var time = 0f;
-        while (time < _phantomDuration.Value && phantom != null && player != null)
+        while (time < _phantomDuration.Value && phantom != null && player != null && !player.isPlayerDead)
         {
-            // Disparaît dès qu'on le regarde en face.
-            var toPhantom = (phantom.transform.position - cam.transform.position).normalized;
-            if (time > 0.25f && Vector3.Angle(cam.transform.forward, toPhantom) < 12f)
-                break;
+            var target = player.transform.position;
+            var current = phantom.transform.position;
+            var flat = new Vector3(target.x - current.x, 0f, target.z - current.z);
+            if (flat.magnitude < 1.2f)
+                break; // contact : il disparaît en te touchant
+
+            var step = Mathf.Min(flat.magnitude, _phantomSpeed.Value * Time.deltaTime);
+            var next = current + flat.normalized * step;
+            next.y = Mathf.Lerp(current.y, target.y, 10f * Time.deltaTime); // suit escaliers et pentes
+            phantom.transform.SetPositionAndRotation(next, Quaternion.LookRotation(flat));
+
             time += Time.deltaTime;
             yield return null;
         }
@@ -270,19 +310,47 @@ public class Paranoia : CurseEffect
             Object.Destroy(phantom);
     }
 
-    /// <summary>Un point au sol, dans le champ de vision périphérique, sans mur entre le joueur et lui.</summary>
-    private bool TryFindSpot(PlayerControllerB player, Camera cam, out Vector3 position)
+    /// <summary>Un cri du monstre choisi : on préfère les sons dont le nom évoque un cri.</summary>
+    private AudioClip? PickScream(GameObject? prefab)
+    {
+        var clips = prefab != null && _clipsByPrefab.TryGetValue(prefab, out var own) && own.Count > 0 ? own : _monsterClips;
+        if (clips.Count == 0)
+            return null;
+        string[] keywords = { "scream", "roar", "shriek", "cry", "growl", "yell", "angry", "chase", "kill", "attack", "stun", "hiss", "laugh" };
+        var screams = clips.Where(c => keywords.Any(k => c.name.ToLowerInvariant().Contains(k))).ToList();
+        var pool = screams.Count > 0 ? screams : clips;
+        return pool[Random.Range(0, pool.Count)];
+    }
+
+    private static Quaternion FacePlayer(Vector3 from, PlayerControllerB player)
+    {
+        var flat = player.transform.position - from;
+        flat.y = 0f;
+        return flat.sqrMagnitude > 0.01f ? Quaternion.LookRotation(flat) : Quaternion.identity;
+    }
+
+    /// <summary>Un point au sol devant le joueur, proche, sans mur entre lui et le monstre.</summary>
+    private bool TryFindSpot(Camera cam, out Vector3 position)
     {
         var mask = StartOfRound.Instance.collidersAndRoomMaskAndDefault;
-        for (var attempt = 0; attempt < 12; attempt++)
-        {
-            var angle = Random.Range(25f, 60f) * (Random.value < 0.5f ? -1f : 1f);
-            var dir = Quaternion.Euler(0f, angle, 0f) * Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
-            var dist = Random.Range(_phantomDistanceMin.Value, Mathf.Max(_phantomDistanceMin.Value, _phantomDistanceMax.Value));
-            var eye = cam.transform.position;
+        var eye = cam.transform.position;
+        var forward = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized;
+        var min = _phantomDistanceMin.Value;
+        var max = Mathf.Max(min, _phantomDistanceMax.Value);
 
-            if (Physics.Raycast(eye, dir, dist, mask, QueryTriggerInteraction.Ignore))
-                continue; // mur sur le chemin
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            var dir = Quaternion.Euler(0f, Random.Range(-35f, 35f), 0f) * forward;
+            var dist = Random.Range(min, max);
+
+            // Si un mur coupe la ligne, on rapproche le monstre juste devant le mur.
+            if (Physics.Raycast(eye, dir, out var wall, dist, mask, QueryTriggerInteraction.Ignore))
+            {
+                dist = wall.distance - 0.7f;
+                if (dist < 1.5f)
+                    continue;
+            }
+
             if (!Physics.Raycast(eye + dir * dist, Vector3.down, out var ground, 6f, mask, QueryTriggerInteraction.Ignore))
                 continue; // pas de sol
 
@@ -292,43 +360,5 @@ public class Paranoia : CurseEffect
 
         position = default;
         return false;
-    }
-
-    /// <summary>Copie purement visuelle d'un monstre : on retire tout ce qui est logique, réseau, physique ou son.</summary>
-    private static GameObject? CreatePhantom(GameObject prefab, Vector3 position, Vector3 lookAt)
-    {
-        var wasActive = prefab.activeSelf;
-        prefab.SetActive(false);
-        GameObject clone;
-        try
-        {
-            clone = Object.Instantiate(prefab, position, Quaternion.identity);
-        }
-        finally
-        {
-            prefab.SetActive(wasActive);
-        }
-
-        clone.name = "LethalCurse_Phantom";
-        foreach (var mb in clone.GetComponentsInChildren<MonoBehaviour>(true))
-            Object.DestroyImmediate(mb);
-        foreach (var agent in clone.GetComponentsInChildren<UnityEngine.AI.NavMeshAgent>(true))
-            Object.DestroyImmediate(agent);
-        foreach (var col in clone.GetComponentsInChildren<Collider>(true))
-            Object.DestroyImmediate(col);
-        foreach (var rb in clone.GetComponentsInChildren<Rigidbody>(true))
-            Object.DestroyImmediate(rb);
-        foreach (var src in clone.GetComponentsInChildren<AudioSource>(true))
-            Object.DestroyImmediate(src);
-        foreach (var light in clone.GetComponentsInChildren<Light>(true))
-            Object.DestroyImmediate(light);
-
-        var flat = lookAt - position;
-        flat.y = 0f;
-        if (flat.sqrMagnitude > 0.01f)
-            clone.transform.rotation = Quaternion.LookRotation(flat);
-
-        clone.SetActive(true);
-        return clone;
     }
 }
