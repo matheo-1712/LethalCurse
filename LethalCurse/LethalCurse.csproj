@@ -6,7 +6,7 @@
     <RootNamespace>LethalCurse</RootNamespace>
     <Product>LethalCurse</Product>
     <Description>Random curses and occasional blessings for Lethal Company.</Description>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <BepInExPluginGuid>com.matheo1712.lethalcurse</BepInExPluginGuid>
     <BepInExPluginName>LethalCurse</BepInExPluginName>
     <LangVersion>latest</LangVersion>

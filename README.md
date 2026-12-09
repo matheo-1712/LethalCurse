@@ -47,3 +47,4 @@ Les références du jeu viennent du paquet NuGet `LethalCompany.GameLibs.Steam` 
 | Paranoia | Malédiction | Faux bruits de pas, de monstres et de portes, faux monstres qui foncent sur toi en criant puis disparaissent (visibles par toi seul) |
 | MonsterPsychose | Malédiction | Tes coéquipiers ressemblent à des monstres tirés au hasard (vraie voix, noms, scan et objets cachés, réglable) |
 | EnduranceInfinie | Bénédiction | Sprint illimité |
+| LampeFrontale | Bénédiction | Faisceau de lampe torche plus puissant fixé à ta tête (puissance, portée, angle réglables) |
