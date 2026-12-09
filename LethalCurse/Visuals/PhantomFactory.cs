@@ -12,8 +12,12 @@ internal static class PhantomFactory
     private const float MaxHeight = 5f;
 
     /// <summary>Essaie plusieurs monstres au hasard jusqu'à en trouver un utilisable.</summary>
-    public static GameObject? CreateRandom(IList<GameObject> prefabs, Vector3 position, Quaternion rotation)
+    public static GameObject? CreateRandom(IList<GameObject> prefabs, Vector3 position, Quaternion rotation) =>
+        CreateRandom(prefabs, position, rotation, out _);
+
+    public static GameObject? CreateRandom(IList<GameObject> prefabs, Vector3 position, Quaternion rotation, out GameObject? chosen)
     {
+        chosen = null;
         for (var attempt = 0; attempt < 6 && prefabs.Count > 0; attempt++)
         {
             var prefab = prefabs[Random.Range(0, prefabs.Count)];
@@ -21,7 +25,10 @@ internal static class PhantomFactory
                 continue;
             var phantom = Create(prefab, position, rotation);
             if (phantom != null)
+            {
+                chosen = prefab;
                 return phantom;
+            }
         }
         return null;
     }
@@ -67,6 +74,40 @@ internal static class PhantomFactory
             return null;
         }
         return clone;
+    }
+
+    /// <summary>
+    /// Sans son IA, l'Animator d'un monstre reste au repos. On tente de le mettre en course
+    /// en activant les paramètres qui ressemblent à du mouvement (meilleur effort, dépend du monstre).
+    /// </summary>
+    public static void TryAnimateRun(GameObject phantom, float speedMultiplier = 1.5f)
+    {
+        foreach (var animator in phantom.GetComponentsInChildren<Animator>())
+        {
+            if (animator.runtimeAnimatorController == null)
+                continue;
+            animator.speed = speedMultiplier;
+            foreach (var param in animator.parameters)
+            {
+                var name = param.name.ToLowerInvariant();
+                var isMove = name.Contains("walk") || name.Contains("run") || name.Contains("move")
+                             || name.Contains("chas") || name.Contains("speed") || name.Contains("sprint");
+                if (!isMove)
+                    continue;
+                switch (param.type)
+                {
+                    case AnimatorControllerParameterType.Bool:
+                        animator.SetBool(param.nameHash, true);
+                        break;
+                    case AnimatorControllerParameterType.Float:
+                        animator.SetFloat(param.nameHash, name.Contains("multiplier") ? 1.5f : 8f);
+                        break;
+                    case AnimatorControllerParameterType.Trigger:
+                        animator.SetTrigger(param.nameHash);
+                        break;
+                }
+            }
+        }
     }
 
     private static bool LooksUsable(GameObject clone)
