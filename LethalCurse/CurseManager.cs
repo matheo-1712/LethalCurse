@@ -204,6 +204,6 @@ public class CurseManager : MonoBehaviour
     private static void ShowTip(string header, string body, bool warning)
     {
         if (HUDManager.Instance != null)
-            HUDManager.Instance.DisplayTip(header, body, warning);
+            HUDManager.Instance.DisplayTip(HudText.Sanitize(header), HudText.Sanitize(body), warning);
     }
 }
