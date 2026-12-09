@@ -30,10 +30,12 @@ public class Paranoia : CurseEffect
     private ConfigEntry<float> _fearOnPhantom = null!;
     private ConfigEntry<float> _phantomSpeed = null!;
     private ConfigEntry<float> _phantomScreamVolume = null!;
+    private ConfigEntry<string> _phantomList = null!;
 
     private readonly List<AudioClip> _monsterClips = new();
     private readonly List<AudioClip> _doorClips = new();
     private readonly List<GameObject> _monsterPrefabs = new();
+    private readonly List<GameObject> _chargePrefabs = new();
     private readonly Dictionary<GameObject, List<AudioClip>> _clipsByPrefab = new();
     private readonly List<GameObject> _spawned = new();
     private Coroutine? _routine;
@@ -75,6 +77,10 @@ public class Paranoia : CurseEffect
             new ConfigDescription("Vitesse de la charge (m/s).", new AcceptableValueRange<float>(1f, 40f)));
         _phantomScreamVolume = cfg.Bind(Section, "FauxMonstresVolumeCri", 1f,
             new ConfigDescription("Volume du cri à l'apparition. 0 = silencieux.", new AcceptableValueRange<float>(0f, 1f)));
+        _phantomList = cfg.Bind(Section, "FauxMonstresListe",
+            "Flowerman, Nutcracker, Spring, Jester, Crawler, Butler, Masked, MouthDog, Bunker Spider, Clay Surgeon, Maneater, Bush Wolf",
+            "Monstres qui peuvent foncer sur toi, séparés par des virgules (nom interne du jeu, ex. Flowerman = Bracken, Spring = Coilhead, Crawler = Thumper). " +
+            "Les noms disponibles sont écrits dans le log au début de l'effet. Vide = tous les monstres d'au moins 1,5 m.");
         _fearOnPhantom = cfg.Bind(Section, "PeurApparition", 0.8f,
             new ConfigDescription("Effet de peur à l'écran quand un faux monstre apparaît. 0 = aucun, 1 = maximum.", new AcceptableValueRange<float>(0f, 1f)));
     }
@@ -97,7 +103,7 @@ public class Paranoia : CurseEffect
             PlayFakeSound(player);
         }
 
-        if (!_phantomsEnabled.Value || _monsterPrefabs.Count == 0)
+        if (!_phantomsEnabled.Value || _chargePrefabs.Count == 0)
             return;
         _phantomTimer -= deltaTime;
         if (_phantomTimer <= 0f)
@@ -128,7 +134,10 @@ public class Paranoia : CurseEffect
         _monsterClips.Clear();
         _doorClips.Clear();
         _monsterPrefabs.Clear();
+        _chargePrefabs.Clear();
         _clipsByPrefab.Clear();
+        var wanted = _phantomList.Value.Split(',').Select(n => n.Trim().ToLowerInvariant()).Where(n => n.Length > 0).ToList();
+        var allNames = new List<string>();
 
         foreach (var type in MonsterCatalog.GetEnemyTypes())
         {
@@ -136,6 +145,11 @@ public class Paranoia : CurseEffect
             if (type.enemyPrefab == null)
                 continue;
             _monsterPrefabs.Add(type.enemyPrefab);
+            allNames.Add(type.enemyName);
+            var typeName = type.enemyName.ToLowerInvariant();
+            var prefabName = type.enemyPrefab.name.ToLowerInvariant();
+            if (wanted.Count == 0 || wanted.Any(w => typeName.Contains(w) || prefabName.Contains(w)))
+                _chargePrefabs.Add(type.enemyPrefab);
             var own = new List<AudioClip>();
             CollectClips(type, own);
             foreach (var ai in type.enemyPrefab.GetComponentsInChildren<EnemyAI>(true))
@@ -154,6 +168,8 @@ public class Paranoia : CurseEffect
                 CollectClips(trigger, _doorClips);
         }
 
+        Plugin.Log.LogInfo($"Paranoïa : monstres disponibles : {string.Join(", ", allNames.Distinct())}");
+        Plugin.Log.LogInfo($"Paranoïa : {_chargePrefabs.Count} monstres retenus pour les charges.");
         Plugin.Log.LogDebug($"Paranoïa : {_monsterClips.Count} sons de monstres, {_doorClips.Count} sons de portes, {_monsterPrefabs.Count} monstres.");
     }
 
@@ -258,7 +274,8 @@ public class Paranoia : CurseEffect
             yield break;
         }
 
-        var phantom = PhantomFactory.CreateRandom(_monsterPrefabs, position, FacePlayer(position, player), out var prefab);
+        var phantom = PhantomFactory.CreateRandom(_chargePrefabs, position, FacePlayer(position, player), out var prefab,
+            minHeight: _phantomList.Value.Trim().Length == 0 ? 1.5f : 0f);
         if (phantom == null)
             yield break;
         _spawned.Add(phantom);

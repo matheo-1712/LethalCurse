@@ -15,15 +15,20 @@ internal static class PhantomFactory
     public static GameObject? CreateRandom(IList<GameObject> prefabs, Vector3 position, Quaternion rotation) =>
         CreateRandom(prefabs, position, rotation, out _);
 
-    public static GameObject? CreateRandom(IList<GameObject> prefabs, Vector3 position, Quaternion rotation, out GameObject? chosen)
+    public static GameObject? CreateRandom(IList<GameObject> prefabs, Vector3 position, Quaternion rotation, out GameObject? chosen, float minHeight = 0f)
     {
         chosen = null;
-        for (var attempt = 0; attempt < 6 && prefabs.Count > 0; attempt++)
+        for (var attempt = 0; attempt < 10 && prefabs.Count > 0; attempt++)
         {
             var prefab = prefabs[Random.Range(0, prefabs.Count)];
             if (Rejected.Contains(prefab))
                 continue;
             var phantom = Create(prefab, position, rotation);
+            if (phantom != null && minHeight > 0f && HeightOf(phantom) < minHeight)
+            {
+                Object.Destroy(phantom);
+                continue;
+            }
             if (phantom != null)
             {
                 chosen = prefab;
@@ -112,12 +117,18 @@ internal static class PhantomFactory
 
     private static bool LooksUsable(GameObject clone)
     {
-        var renderers = clone.GetComponentsInChildren<Renderer>();
+        var height = HeightOf(clone);
+        return height > 0.2f && height <= MaxHeight;
+    }
+
+    private static float HeightOf(GameObject go)
+    {
+        var renderers = go.GetComponentsInChildren<Renderer>();
         if (renderers.Length == 0)
-            return false;
+            return 0f;
         var bounds = renderers[0].bounds;
         foreach (var r in renderers)
             bounds.Encapsulate(r.bounds);
-        return bounds.size.y > 0.2f && bounds.size.y <= MaxHeight;
+        return bounds.size.y;
     }
 }
