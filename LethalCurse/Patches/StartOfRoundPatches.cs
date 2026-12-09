@@ -12,7 +12,7 @@ internal static class StartOfRoundPatches
     private static void OnStart()
     {
         CurseNetwork.Register();
-        CurseManager.Instance?.ClearLocalEffect(silent: true);
+        CurseManager.Instance?.ClearAll(silent: true);
     }
 
     /// <summary>Le vaisseau vient d'atterrir : début de la journée.</summary>
@@ -23,5 +23,5 @@ internal static class StartOfRoundPatches
     /// <summary>Le vaisseau repart : fin de la journée, on retire les effets.</summary>
     [HarmonyPostfix]
     [HarmonyPatch(nameof(StartOfRound.ShipLeave))]
-    private static void OnShipLeave() => CurseManager.Instance?.ClearLocalEffect(silent: false);
+    private static void OnShipLeave() => CurseManager.Instance?.ClearAll(silent: false);
 }

@@ -33,5 +33,16 @@ Les références du jeu viennent du paquet NuGet `LethalCompany.GameLibs.Steam` 
 | Déclenchement | ChanceBenediction | 0.25 | Probabilité d'une bénédiction au lieu d'une malédiction |
 | Déclenchement | IntervalleMin / IntervalleMax | 60 / 180 | Délai entre deux tirages en mode `RandomDuringRound` (s) |
 | Effets | Duree | 120 | Durée d'un effet (s), 0 = jusqu'au départ du vaisseau |
-| Malédictions / Bénédictions | (un par effet) | true | Active ou désactive chaque effet |
+| Malediction - X / Benediction - X | Active, Duree | true, -1 | Une section par effet : activation, durée propre (-1 = durée globale) et réglages de l'effet |
 | Debug | Active / Touche | true / F8 | Touche de test pour l'hôte |
+| Debug | EffetForce | (vide) | Force un effet précis avec la touche de test, par ex. `Ivresse` ou `Paranoia` |
+
+## Effets
+
+| Effet | Type | Ce qu'il fait |
+|---|---|---|
+| JambesDePlomb | Malédiction | Vitesse −40 % |
+| GraviteEcrasante | Malédiction | Sauts deux fois moins hauts |
+| Ivresse | Malédiction | Vision du TZP, voix qui ondule pour les autres, déplacements qui dérivent |
+| Paranoia | Malédiction | Faux bruits de pas, de monstres et de portes, faux monstres furtifs (visibles par toi seul) |
+| EnduranceInfinie | Bénédiction | Sprint illimité |

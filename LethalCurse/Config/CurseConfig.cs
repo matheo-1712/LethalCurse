@@ -25,6 +25,7 @@ public class CurseConfig
     public ConfigEntry<float> EffectDuration { get; }
     public ConfigEntry<bool> DebugMode { get; }
     public ConfigEntry<Key> DebugKey { get; }
+    public ConfigEntry<string> DebugForcedEffect { get; }
 
     public CurseConfig(ConfigFile cfg)
     {
@@ -55,5 +56,8 @@ public class CurseConfig
 
         DebugKey = cfg.Bind("Debug", "Touche", Key.F8,
             "Touche de test (noms du Input System de Unity, par ex. F8, F9, Numpad0).");
+
+        DebugForcedEffect = cfg.Bind("Debug", "EffetForce", "",
+            "Identifiant d'un effet à toujours appliquer avec la touche de test (ex. Ivresse, Paranoia). Vide = au hasard.");
     }
 }

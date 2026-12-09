@@ -15,6 +15,8 @@ public static class EffectRegistry
         new HeavyLegs(),
         new CrushingGravity(),
         new InfiniteStamina(),
+        new Drunkenness(),
+        new Paranoia(),
     };
 
     internal static void BindConfig(ConfigFile cfg)

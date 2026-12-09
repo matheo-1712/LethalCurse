@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GameNetcodeStuff;
 using LethalCurse.Config;
@@ -17,9 +18,6 @@ public class CurseManager : MonoBehaviour
 {
     public static CurseManager? Instance { get; private set; }
 
-    private CurseEffect? _activeEffect;
-    private PlayerControllerB? _affectedPlayer;
-    private float _remaining;
     private float _randomTimer;
 
     private static CurseConfig Cfg => Plugin.Cfg;
@@ -32,7 +30,7 @@ public class CurseManager : MonoBehaviour
 
     private void Update()
     {
-        TickLocalEffect();
+        TickEffects();
 
         var round = StartOfRound.Instance;
         if (round == null)
@@ -83,9 +81,9 @@ public class CurseManager : MonoBehaviour
         CursePlayer(players[UnityEngine.Random.Range(0, players.Length)]);
     }
 
-    private void CursePlayer(PlayerControllerB player)
+    private void CursePlayer(PlayerControllerB player, CurseEffect? forced = null)
     {
-        var effect = EffectRegistry.Roll(Cfg.BlessingChance.Value);
+        var effect = forced ?? EffectRegistry.Roll(Cfg.BlessingChance.Value);
         if (effect == null)
         {
             Plugin.Log.LogWarning("Aucun effet activé dans la config.");
@@ -93,7 +91,8 @@ public class CurseManager : MonoBehaviour
         }
 
         var playerIndex = Array.IndexOf(StartOfRound.Instance.allPlayerScripts, player);
-        CurseNetwork.BroadcastApply(playerIndex, EffectRegistry.IndexOf(effect), Cfg.EffectDuration.Value);
+        var duration = effect.Duration.Value >= 0f ? effect.Duration.Value : Cfg.EffectDuration.Value;
+        CurseNetwork.BroadcastApply(playerIndex, EffectRegistry.IndexOf(effect), duration);
     }
 
     private static PlayerControllerB[] AlivePlayers() =>
@@ -125,10 +124,26 @@ public class CurseManager : MonoBehaviour
             return;
         }
 
-        CursePlayer(local);
+        var forcedId = Cfg.DebugForcedEffect.Value.Trim();
+        var forced = forcedId.Length == 0 ? null : EffectRegistry.All.FirstOrDefault(e => string.Equals(e.Id, forcedId, StringComparison.OrdinalIgnoreCase));
+        if (forcedId.Length > 0 && forced == null)
+            Plugin.Log.LogWarning($"EffetForce inconnu : {forcedId}");
+        CursePlayer(local, forced);
     }
 
     // ---------- Sur chaque client ----------
+
+    private sealed class ActiveEffect
+    {
+        public CurseEffect Effect = null!;
+        public PlayerControllerB Player = null!;
+        public int PlayerIndex;
+        public bool IsLocal;
+        public float Remaining;
+    }
+
+    /// <summary>Effets actifs, un par joueur (clé = index du joueur). Tenu à jour sur tous les clients.</summary>
+    private readonly Dictionary<int, ActiveEffect> _active = new();
 
     internal void ReceiveApply(int playerIndex, int effectIndex, float duration)
     {
@@ -147,55 +162,82 @@ public class CurseManager : MonoBehaviour
 
         Plugin.Log.LogInfo($"{target.playerUsername} reçoit {effect.Name}{durationText}");
 
+        if (_active.TryGetValue(playerIndex, out var previous))
+            End(previous, silent: true);
+
+        var active = new ActiveEffect
+        {
+            Effect = effect, Player = target, PlayerIndex = playerIndex, IsLocal = isLocal, Remaining = duration,
+        };
+        _active[playerIndex] = active;
+
         if (isLocal)
         {
             ShowTip($"Tu es {kind} !", $"{effect.Name} : {effect.Description}{durationText}", !effect.IsBlessing);
-            ClearLocalEffect(silent: true);
-            _activeEffect = effect;
-            _affectedPlayer = target;
-            _remaining = duration;
-            effect.Apply(target);
+            SafeCall(() => effect.Apply(target), effect, "Apply");
         }
         else
         {
             ShowTip($"{target.playerUsername} est {kind}", effect.Name, false);
         }
+
+        SafeCall(() => effect.OnAnyClientApply(target, playerIndex), effect, "OnAnyClientApply");
     }
 
-    private void TickLocalEffect()
+    private void TickEffects()
     {
-        if (_activeEffect == null || _affectedPlayer == null)
+        if (_active.Count == 0)
             return;
 
-        if (_affectedPlayer.isPlayerDead)
+        var dt = Time.deltaTime;
+        foreach (var active in _active.Values.ToList())
         {
-            ClearLocalEffect(silent: true);
-            return;
-        }
+            if (active.Player == null || active.Player.isPlayerDead)
+            {
+                End(active, silent: true);
+                continue;
+            }
 
-        _activeEffect.Tick(_affectedPlayer, Time.deltaTime);
+            if (active.IsLocal)
+                SafeCall(() => active.Effect.Tick(active.Player, dt), active.Effect, "Tick");
+            SafeCall(() => active.Effect.OnAnyClientTick(active.Player, active.PlayerIndex, dt), active.Effect, "OnAnyClientTick");
 
-        if (_remaining > 0f)
-        {
-            _remaining -= Time.deltaTime;
-            if (_remaining <= 0f)
-                ClearLocalEffect(silent: false);
+            if (active.Remaining > 0f)
+            {
+                active.Remaining -= dt;
+                if (active.Remaining <= 0f)
+                    End(active, silent: false);
+            }
         }
     }
 
-    internal void ClearLocalEffect(bool silent)
+    private void End(ActiveEffect active, bool silent)
     {
-        if (_activeEffect == null)
-            return;
+        _active.Remove(active.PlayerIndex);
 
-        if (_affectedPlayer != null)
-            _activeEffect.Remove(_affectedPlayer);
+        if (active.Player != null)
+        {
+            if (active.IsLocal)
+                SafeCall(() => active.Effect.Remove(active.Player), active.Effect, "Remove");
+            SafeCall(() => active.Effect.OnAnyClientRemove(active.Player, active.PlayerIndex), active.Effect, "OnAnyClientRemove");
+        }
 
-        if (!silent)
-            ShowTip("Effet terminé", _activeEffect.Name, false);
+        if (active.IsLocal && !silent)
+            ShowTip("Effet terminé", active.Effect.Name, false);
+    }
 
-        _activeEffect = null;
-        _affectedPlayer = null;
+    /// <summary>Retire tous les effets (départ du vaisseau, nouvelle partie).</summary>
+    internal void ClearAll(bool silent)
+    {
+        foreach (var active in _active.Values.ToList())
+            End(active, silent);
+    }
+
+    /// <summary>Un effet qui plante ne doit pas casser tout le mod.</summary>
+    private static void SafeCall(Action action, CurseEffect effect, string step)
+    {
+        try { action(); }
+        catch (Exception e) { Plugin.Log.LogError($"Erreur dans {effect.Id}.{step} : {e}"); }
     }
 
     private static PlayerControllerB? LocalPlayer() =>
