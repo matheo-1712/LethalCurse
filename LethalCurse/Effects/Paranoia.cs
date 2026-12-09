@@ -5,6 +5,7 @@ using System.Reflection;
 using BepInEx.Configuration;
 using GameNetcodeStuff;
 using UnityEngine;
+using LethalCurse.Visuals;
 
 namespace LethalCurse.Effects;
 
@@ -121,17 +122,7 @@ public class Paranoia : CurseEffect
         _doorClips.Clear();
         _monsterPrefabs.Clear();
 
-        var round = StartOfRound.Instance;
-        var enemyTypes = new HashSet<EnemyType>();
-        if (round.currentLevel != null)
-            foreach (var e in round.currentLevel.Enemies)
-                if (e?.enemyType != null) enemyTypes.Add(e.enemyType);
-        // Pour avoir de la variété, on prend aussi les monstres des autres lunes.
-        foreach (var level in round.levels)
-            foreach (var e in level.Enemies)
-                if (e?.enemyType != null) enemyTypes.Add(e.enemyType);
-
-        foreach (var type in enemyTypes)
+        foreach (var type in MonsterCatalog.GetEnemyTypes())
         {
             CollectClips(type, _monsterClips);
             if (type.enemyPrefab == null)
@@ -247,7 +238,10 @@ public class Paranoia : CurseEffect
         if (cam == null || !TryFindSpot(player, cam, out var position))
             yield break;
 
-        var phantom = CreatePhantom(_monsterPrefabs[Random.Range(0, _monsterPrefabs.Count)], position, player.transform.position);
+        var flat = player.transform.position - position;
+        flat.y = 0f;
+        var rotation = flat.sqrMagnitude > 0.01f ? Quaternion.LookRotation(flat) : Quaternion.identity;
+        var phantom = PhantomFactory.CreateRandom(_monsterPrefabs, position, rotation);
         if (phantom == null)
             yield break;
         _spawned.Add(phantom);
@@ -292,43 +286,5 @@ public class Paranoia : CurseEffect
 
         position = default;
         return false;
-    }
-
-    /// <summary>Copie purement visuelle d'un monstre : on retire tout ce qui est logique, réseau, physique ou son.</summary>
-    private static GameObject? CreatePhantom(GameObject prefab, Vector3 position, Vector3 lookAt)
-    {
-        var wasActive = prefab.activeSelf;
-        prefab.SetActive(false);
-        GameObject clone;
-        try
-        {
-            clone = Object.Instantiate(prefab, position, Quaternion.identity);
-        }
-        finally
-        {
-            prefab.SetActive(wasActive);
-        }
-
-        clone.name = "LethalCurse_Phantom";
-        foreach (var mb in clone.GetComponentsInChildren<MonoBehaviour>(true))
-            Object.DestroyImmediate(mb);
-        foreach (var agent in clone.GetComponentsInChildren<UnityEngine.AI.NavMeshAgent>(true))
-            Object.DestroyImmediate(agent);
-        foreach (var col in clone.GetComponentsInChildren<Collider>(true))
-            Object.DestroyImmediate(col);
-        foreach (var rb in clone.GetComponentsInChildren<Rigidbody>(true))
-            Object.DestroyImmediate(rb);
-        foreach (var src in clone.GetComponentsInChildren<AudioSource>(true))
-            Object.DestroyImmediate(src);
-        foreach (var light in clone.GetComponentsInChildren<Light>(true))
-            Object.DestroyImmediate(light);
-
-        var flat = lookAt - position;
-        flat.y = 0f;
-        if (flat.sqrMagnitude > 0.01f)
-            clone.transform.rotation = Quaternion.LookRotation(flat);
-
-        clone.SetActive(true);
-        return clone;
     }
 }

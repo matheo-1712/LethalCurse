@@ -1,0 +1,82 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace LethalCurse.Visuals;
+
+/// <summary>Crée des copies purement visuelles de monstres : sans logique, réseau, physique ni son.</summary>
+internal static class PhantomFactory
+{
+    /// <summary>Monstres trop grands ou sans modèle visible, à ne plus tenter.</summary>
+    private static readonly HashSet<GameObject> Rejected = new();
+
+    private const float MaxHeight = 5f;
+
+    /// <summary>Essaie plusieurs monstres au hasard jusqu'à en trouver un utilisable.</summary>
+    public static GameObject? CreateRandom(IList<GameObject> prefabs, Vector3 position, Quaternion rotation)
+    {
+        for (var attempt = 0; attempt < 6 && prefabs.Count > 0; attempt++)
+        {
+            var prefab = prefabs[Random.Range(0, prefabs.Count)];
+            if (Rejected.Contains(prefab))
+                continue;
+            var phantom = Create(prefab, position, rotation);
+            if (phantom != null)
+                return phantom;
+        }
+        return null;
+    }
+
+    public static GameObject? Create(GameObject prefab, Vector3 position, Quaternion rotation)
+    {
+        if (Rejected.Contains(prefab))
+            return null;
+
+        var wasActive = prefab.activeSelf;
+        prefab.SetActive(false);
+        GameObject clone;
+        try
+        {
+            clone = Object.Instantiate(prefab, position, rotation);
+        }
+        finally
+        {
+            prefab.SetActive(wasActive);
+        }
+
+        clone.name = "LethalCurse_Phantom";
+        foreach (var mb in clone.GetComponentsInChildren<MonoBehaviour>(true))
+            Object.DestroyImmediate(mb);
+        foreach (var agent in clone.GetComponentsInChildren<UnityEngine.AI.NavMeshAgent>(true))
+            Object.DestroyImmediate(agent);
+        foreach (var col in clone.GetComponentsInChildren<Collider>(true))
+            Object.DestroyImmediate(col);
+        foreach (var rb in clone.GetComponentsInChildren<Rigidbody>(true))
+            Object.DestroyImmediate(rb);
+        foreach (var src in clone.GetComponentsInChildren<AudioSource>(true))
+            Object.DestroyImmediate(src);
+        foreach (var light in clone.GetComponentsInChildren<Light>(true))
+            Object.DestroyImmediate(light);
+
+        clone.SetActive(true);
+
+        if (!LooksUsable(clone))
+        {
+            Plugin.Log.LogDebug($"Monstre écarté pour les illusions : {prefab.name}");
+            Rejected.Add(prefab);
+            Object.Destroy(clone);
+            return null;
+        }
+        return clone;
+    }
+
+    private static bool LooksUsable(GameObject clone)
+    {
+        var renderers = clone.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0)
+            return false;
+        var bounds = renderers[0].bounds;
+        foreach (var r in renderers)
+            bounds.Encapsulate(r.bounds);
+        return bounds.size.y > 0.2f && bounds.size.y <= MaxHeight;
+    }
+}
