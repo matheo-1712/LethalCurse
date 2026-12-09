@@ -18,6 +18,7 @@ public static class EffectRegistry
         new Drunkenness(),
         new Paranoia(),
         new MonsterPsychosis(),
+        new HeadLamp(),
     };
 
     internal static void BindConfig(ConfigFile cfg)
